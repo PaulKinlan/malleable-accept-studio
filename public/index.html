@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>malleable accept studio: one URL, any representation</title>
+  <meta name="description" content="Send Accept: comic/manga, deck/slides, audio/podcast, study/flashcards, visual/zine, code/spec-tree, or any custom type/subtype to one canonical URL and inspect how an edge Worker negotiates the representation.">
+  <meta name="color-scheme" content="light dark">
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/renderers.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark">Accept:</span>
+      <span class="brand-name">malleable studio</span>
+    </div>
+    <form id="source-form" class="source-form" autocomplete="off">
+      <label class="field">
+        <span class="field-label">Canonical page</span>
+        <select id="page-select">
+          <option value="hyper-content-negotiation">/pages/hyper-content-negotiation</option>
+          <option value="browser-delivered-vms">/pages/browser-delivered-vms</option>
+          <option value="zero-trust-agent-boundary">/pages/zero-trust-agent-boundary</option>
+          <option value="__remote">Remote https:// URL (via /transform)</option>
+        </select>
+      </label>
+      <label class="field field-grow">
+        <span class="field-label">or any public page</span>
+        <input id="url-input" type="url" inputmode="url" placeholder="https://example.com/article" spellcheck="false">
+      </label>
+      <div class="source-actions">
+        <button type="submit" class="btn">Fetch URL</button>
+        <button type="button" id="aifocus-btn" class="btn btn-ghost" title="Fetch the original post through the SSRF-guarded /transform proxy">aifoc.us/hyper-content-negotiation</button>
+      </div>
+    </form>
+  </header>
+
+  <main id="main">
+    <section class="intro" aria-labelledby="intro-title">
+      <h1 id="intro-title">One URL. Any <code>Accept</code>.</h1>
+      <p>Every request below hits the <strong>same canonical URL</strong>. Only the HTTP <code>Accept</code> header changes. An edge Worker parses the page once and compiles it into a manga page, a slide deck, a podcast script, flashcards, a Risograph zine, or a spec tree. None of these media types are registered with IANA.</p>
+    </section>
+
+    <section class="accept-bar" aria-label="Accept header">
+      <div id="preset-strip" class="preset-strip" role="toolbar" aria-label="Media type presets"></div>
+      <form id="accept-form" class="accept-form" autocomplete="off">
+        <label for="accept-input" class="accept-label">Accept:</label>
+        <input id="accept-input" class="accept-input" spellcheck="false" value="comic/manga" aria-describedby="accept-help">
+        <button type="submit" class="btn btn-send">Send request</button>
+      </form>
+      <div class="accept-meta">
+        <p id="accept-help" class="hint">Edit freely: parameters (<code>; reading=ltr; panels=4</code>), q-values (<code>deck/slides;q=0.4, comic/manga</code>), or invent a type (<code>theater/stage-play</code>).</p>
+        <label class="toggle"><input type="checkbox" id="strict-toggle"> <span>Strict mode <code>?strict=1</code> (unknown types get <code>406</code>)</span></label>
+      </div>
+      <div id="param-controls" class="param-controls" aria-label="Media type parameters"></div>
+    </section>
+
+    <section class="stage-wrap" aria-label="Rendered representation">
+      <div id="stage-status" class="stage-status" aria-live="polite"></div>
+      <div id="stage" class="stage" tabindex="-1"></div>
+    </section>
+
+    <section id="ai-bar" class="ai-bar" aria-labelledby="ai-title">
+      <div class="ai-head">
+        <h2 id="ai-title">Edge transform vs live AI rewrite</h2>
+        <p class="hint">The stage above is a deterministic edge compile: it only rearranges sentences the page already contains. Optionally, rewrite its text fields with a model that runs in or near your browser. Nothing is sent to this Worker.</p>
+      </div>
+      <fieldset class="ai-providers">
+        <legend>Model provider</legend>
+        <label class="provider"><input type="radio" name="ai-provider" value="port-authority" checked> <span>Port Authority AI Router <small>(<code>llmchannel.dev/router.js</code>, your own key)</small></span></label>
+        <label class="provider"><input type="radio" name="ai-provider" value="chrome-ai"> <span>Chrome built-in <code>LanguageModel</code> <small id="chrome-ai-status">checking…</small></span></label>
+        <label class="provider"><input type="radio" name="ai-provider" value="ollama"> <span>Local Ollama</span></label>
+        <div class="ollama-fields">
+          <label class="field"><span class="field-label">Ollama URL</span><input id="ollama-url" value="http://localhost:11434" spellcheck="false"></label>
+          <label class="field"><span class="field-label">Model</span><input id="ollama-model" value="qwen2.5:7b" spellcheck="false"></label>
+        </div>
+      </fieldset>
+      <p id="pa-iframe-notice" class="notice" hidden>Port Authority refuses to run inside nested iframes. <a href="/" target="_blank" rel="noopener noreferrer">Open the studio in its own tab</a>, or pick Chrome built-in AI or Ollama.</p>
+      <div class="ai-actions">
+        <button type="button" id="pa-connect" class="btn btn-ghost">Connect Port Authority</button>
+        <button type="button" id="ai-run" class="btn btn-accent">Rewrite with live AI</button>
+        <button type="button" id="ai-revert" class="btn btn-ghost" disabled>Revert to edge output</button>
+      </div>
+      <p id="ai-status" class="ai-status" role="status">Idle. The current stage shows the edge-deterministic output.</p>
+      <div id="ai-compare" class="ai-compare" hidden></div>
+    </section>
+
+    <details class="panel" id="wire-panel" open>
+      <summary>HTTP wire inspector</summary>
+      <div class="wire-grid">
+        <div class="wire-col">
+          <h3>Request</h3>
+          <pre class="wire" tabindex="0"><code id="wire-request">Waiting for the first request.</code></pre>
+          <h3>curl</h3>
+          <div class="curl-row">
+            <pre class="wire" tabindex="0"><code id="wire-curl"></code></pre>
+            <button type="button" id="copy-curl" class="btn btn-ghost btn-small">Copy</button>
+          </div>
+        </div>
+        <div class="wire-col">
+          <h3>Response headers</h3>
+          <pre class="wire" tabindex="0"><code id="wire-response"></code></pre>
+          <h3>Body <small id="wire-body-meta"></small></h3>
+          <pre class="wire wire-body" tabindex="0"><code id="wire-body"></code></pre>
+        </div>
+      </div>
+    </details>
+
+    <details class="panel" open>
+      <summary>IANA &amp; RFC 9110 reality matrix</summary>
+      <p class="hint">RFC 9110 only requires <code>type/subtype</code> to be valid tokens, so every row parses. Registration is a separate question: IANA lists eleven top-level types, and <code>comic</code>, <code>deck</code>, <code>study</code>, <code>visual</code>, <code>code</code>, and <code>theater</code> are not among them.</p>
+      <div class="table-wrap">
+        <table class="matrix">
+          <thead>
+            <tr>
+              <th scope="col">Media type</th>
+              <th scope="col">RFC 9110 syntax</th>
+              <th scope="col">IANA top-level</th>
+              <th scope="col">IANA subtype</th>
+              <th scope="col">Body on the wire</th>
+              <th scope="col">Cache keys</th>
+              <th scope="col">Strict mode</th>
+            </tr>
+          </thead>
+          <tbody id="matrix-body"></tbody>
+        </table>
+      </div>
+    </details>
+
+    <details class="panel" id="falsify-panel">
+      <summary>Strict <code>406</code> falsification check</summary>
+      <p class="hint">Hypothesis: a server can accept any well-formed <code>type/subtype</code> without breaking HTTP semantics. Falsifier: in strict mode the same server must refuse unknown types with <code>406 Not Acceptable</code> and list alternates in <code>Link</code>, while built-in faux types still return <code>200</code>.</p>
+      <button type="button" id="falsify-run" class="btn">Run the four requests</button>
+      <div class="table-wrap">
+        <table class="matrix">
+          <thead><tr><th scope="col">Accept</th><th scope="col">Query</th><th scope="col">Expected</th><th scope="col">Observed</th><th scope="col">X-Media-Type-Mode</th><th scope="col">Result</th></tr></thead>
+          <tbody id="falsify-body"><tr><td colspan="6">Not run yet.</td></tr></tbody>
+        </table>
+      </div>
+    </details>
+
+    <details class="panel">
+      <summary>How this is set up</summary>
+      <ol class="blueprint">
+        <li><strong>Canonical source.</strong> <code>/pages/:slug</code> serves three hand-structured pages. <code>/transform?url=https://…</code> fetches any public HTTPS page (HTTPS only, private/loopback/metadata addresses blocked on every redirect hop, 512 KiB cap, 5 s timeout) and extracts headings, paragraphs, quotes, lists, and code with Cloudflare's streaming <code>HTMLRewriter</code>.</li>
+        <li><strong>Negotiation.</strong> <code>src/negotiate.ts</code> parses the <code>Accept</code> header per RFC 9110: quoted parameters, q-values, specificity, and token grammar. Exact faux types win, <code>type/*</code> maps to the faux type with that prefix, and any other valid <code>type/subtype</code> becomes <code>custom-synthesized</code> unless <code>?strict=1</code> is set.</li>
+        <li><strong>Compilation.</strong> <code>src/transforms.ts</code> compiles the document into panels, slides, turns, cards, zine pages, or a graph. It reads parameters such as <code>reading</code>, <code>panels</code>, <code>tone</code>, <code>hosts</code>, and <code>slides</code>, and reports unused ones in <code>X-Accept-Params-Ignored</code>.</li>
+        <li><strong>One drawing routine, two outputs.</strong> <code>public/comic-art.js</code> builds a DOM-free scene graph per panel. The browser turns it into nodes with <code>createElementNS</code>; the Worker serializes the same graph for <code>?export=svg</code>.</li>
+        <li><strong>Honest headers.</strong> Each response carries <code>Vary: Accept</code>, <code>Content-Location</code>, <code>Link</code> alternates, <code>X-IANA-Registered</code>, <code>X-Syntax-Valid-RFC9110</code>, <code>X-Cache-Risk</code>, <code>X-Source-Bytes</code>, and <code>X-Extraction-Parser</code>.</li>
+        <li><strong>Optional live AI.</strong> The rewrite bar sends only the rendered text fields plus a source excerpt to the provider you pick. The edge output stays available through <em>Revert</em>.</li>
+      </ol>
+      <pre class="wire" tabindex="0"><code>curl -i https://malleable-accept-studio.kinlan-test.workers.dev/pages/hyper-content-negotiation \
+  -H 'Accept: comic/manga; reading=ltr; panels=6; tone=noir'
+
+curl -o manga.svg 'https://malleable-accept-studio.kinlan-test.workers.dev/pages/hyper-content-negotiation?export=svg' \
+  -H 'Accept: comic/manga'
+
+curl -i 'https://malleable-accept-studio.kinlan-test.workers.dev/pages/hyper-content-negotiation?strict=1' \
+  -H 'Accept: theater/stage-play'   # 406 Not Acceptable</code></pre>
+    </details>
+
+    <section class="glossary-panel" aria-labelledby="glossary-title">
+      <h2 id="glossary-title">Glossary</h2>
+      <dl>
+        <dt><a href="https://www.rfc-editor.org/rfc/rfc9110#section-12.5.1" target="_blank" rel="noopener noreferrer">Accept (RFC 9110 §12.5.1)</a></dt>
+        <dd>The request header listing media ranges the client prefers, with optional parameters and q-values from 0 to 1.</dd>
+        <dt><a href="https://www.rfc-editor.org/rfc/rfc9110#section-12" target="_blank" rel="noopener noreferrer">Content negotiation (RFC 9110 §12)</a></dt>
+        <dd>Selecting one representation of a resource based on request headers, while the URL stays the same.</dd>
+        <dt><a href="https://www.iana.org/assignments/media-types/media-types.xhtml" target="_blank" rel="noopener noreferrer">IANA media types registry</a></dt>
+        <dd>The official list of registered top-level types and subtypes. <code>comic/manga</code> is not in it.</dd>
+        <dt><a href="https://www.rfc-editor.org/rfc/rfc6838" target="_blank" rel="noopener noreferrer">RFC 6838: media type registration</a></dt>
+        <dd>Rules for registering subtypes in the standards, vendor (<code>vnd.</code>), and personal trees, and for defining new top-level types.</dd>
+        <dt><a href="https://www.rfc-editor.org/rfc/rfc9110#section-15.5.7" target="_blank" rel="noopener noreferrer">406 Not Acceptable</a></dt>
+        <dd>The status a server may return when none of the requested media ranges can be served.</dd>
+        <dt><a href="https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Vary" target="_blank" rel="noopener noreferrer">Vary</a></dt>
+        <dd>Tells caches which request headers change the response. <code>Vary: Accept</code> multiplies cache keys by the number of distinct <code>Accept</code> values.</dd>
+        <dt><a href="https://developers.cloudflare.com/workers/runtime-apis/html-rewriter/" target="_blank" rel="noopener noreferrer">HTMLRewriter</a></dt>
+        <dd>Cloudflare's streaming HTML parser, used here to extract structure from remote pages without a DOM.</dd>
+        <dt><a href="https://developer.mozilla.org/en-US/docs/Web/API/Web_Speech_API" target="_blank" rel="noopener noreferrer">Web Speech API</a></dt>
+        <dd>Browser speech synthesis used to play the <code>audio/podcast</code> script with alternating voices.</dd>
+      </dl>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <p>Inspired by <a href="https://aifoc.us/hyper-content-negotiation/" target="_blank" rel="noopener noreferrer">hyper content negotiation</a> and <a href="https://aifoc.us/interception/" target="_blank" rel="noopener noreferrer">intercepting the web with an LLM</a>. Source on <a href="https://github.com/PaulKinlan/malleable-accept-studio" target="_blank" rel="noopener noreferrer">GitHub</a>.</p>
+  </footer>
+</body>
+</html>

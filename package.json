@@ -1,0 +1,19 @@
+{
+  "name": "malleable-accept-studio",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "One canonical URL, many faux Accept media types: comic/manga, deck/slides, audio/podcast and more, negotiated at the edge.",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "types": "wrangler types",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test tests/*.test.mjs",
+    "check": "npm run typecheck && npm test && npx wrangler deploy --dry-run"
+  },
+  "devDependencies": {
+    "typescript": "^7.0.2",
+    "wrangler": "^4.170.0"
+  }
+}
