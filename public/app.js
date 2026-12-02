@@ -1,11 +1,12 @@
 // Malleable Accept Studio: client shell.
 // DOM is built only with createElement / createElementNS / textContent.
 
-import { buildPanelArt, OVERLAY_SLOTS } from "/comic-art.js";
+import { el, initEmbedMode, isFramed } from "/lib/dom.js";
+import { renderComicPage, downloadComicSvg as fetchComicSvg } from "/lib/comic-view.js";
+import { connectPortAuthority as paConnect, detectChromeAi as detectLm, rewritePayload } from "/lib/live-ai.js";
 import { renderDeck, renderPodcast, renderFlashcards, renderZine, renderSpecTree, renderCustom } from "/renderers.js";
 
 const AIFOCUS_URL = "https://aifoc.us/hyper-content-negotiation/";
-const SVG_NS = "http://www.w3.org/2000/svg";
 
 const PRESETS = [
   { label: "comic/manga", accept: "comic/manga", kind: "comic", group: "faux" },
@@ -38,40 +39,6 @@ const MATRIX = [
 
 const $ = (id) => /** @type {HTMLElement} */ (document.getElementById(id));
 
-/**
- * @param {string} tag
- * @param {Record<string, any>} [attrs]
- * @param {...(Node | string | null | undefined | false)} children
- */
-function el(tag, attrs = {}, ...children) {
-  const node = document.createElement(tag);
-  for (const [k, v] of Object.entries(attrs)) {
-    if (v === undefined || v === null || v === false) continue;
-    if (k === "class") node.className = v;
-    else if (k === "text") node.textContent = v;
-    else if (k.startsWith("on") && typeof v === "function") node.addEventListener(k.slice(2), v);
-    else if (k === "dataset") Object.assign(node.dataset, v);
-    else node.setAttribute(k, v === true ? "" : String(v));
-  }
-  for (const c of children) {
-    if (c === null || c === undefined || c === false) continue;
-    node.append(typeof c === "string" ? document.createTextNode(c) : c);
-  }
-  return node;
-}
-
-/** Converts a comic-art scene graph to SVG DOM nodes. */
-function sceneToDom(node) {
-  const n = document.createElementNS(SVG_NS, node.t);
-  for (const [k, v] of Object.entries(node.a || {})) {
-    if (k === "xmlns") continue;
-    n.setAttribute(k, String(v));
-  }
-  if (node.x !== undefined) n.textContent = node.x;
-  for (const c of node.c || []) n.append(sceneToDom(c));
-  return n;
-}
-
 const state = {
   source: { kind: "builtin", slug: "hyper-content-negotiation", url: "" },
   accept: "comic/manga",
@@ -81,50 +48,9 @@ const state = {
   lastResponse: null,
   sourceDocCache: new Map(),
   requestSeq: 0,
-  portAuthority: null,
   chromeAiAvailable: false,
   speaking: false,
 };
-
-// ---------------------------------------------------------------------------
-// Embed mode: ?embed=1 or framed -> report height to the host page
-// ---------------------------------------------------------------------------
-
-function isFramed() {
-  try {
-    return window.self !== window.top;
-  } catch {
-    return true;
-  }
-}
-
-function initEmbedMode() {
-  const params = new URLSearchParams(location.search);
-  if (params.get("embed") !== "1" && !isFramed()) return;
-  document.documentElement.dataset.embed = "1";
-  let raf = 0;
-  let last = 0;
-  const emit = () => {
-    raf = 0;
-    const height = Math.ceil(document.documentElement.scrollHeight);
-    if (height > 0 && height !== last) {
-      last = height;
-      window.parent.postMessage({ type: "aifocus:lab-height", height }, "*");
-    }
-  };
-  const schedule = () => {
-    if (!raf) raf = requestAnimationFrame(emit);
-  };
-  if (typeof ResizeObserver === "function") {
-    const ro = new ResizeObserver(schedule);
-    ro.observe(document.documentElement);
-    ro.observe(document.body);
-  }
-  addEventListener("load", schedule);
-  addEventListener("resize", schedule);
-  document.addEventListener("toggle", schedule, true);
-  schedule();
-}
 
 // ---------------------------------------------------------------------------
 // Accept header helpers
@@ -368,83 +294,7 @@ function rawView(r) {
 // ---------------------------------------------------------------------------
 
 function renderComic(p) {
-  const rtl = p.reading === "rtl";
-  const root = el("div", { class: `manga-root tone-${p.tone}` });
-  const toolbar = el(
-    "div",
-    { class: "manga-toolbar" },
-    el("div", { class: "manga-title-block" }, el("h2", { class: "manga-title", text: p.title }), el("p", { class: "manga-sub" }, `${p.mediaType} · ${p.panels.length} panels · tone=${p.tone} · cast: ${p.cast.map((c) => `${c.name} (${c.role})`).join(", ")}`)),
-    el(
-      "div",
-      { class: "manga-controls" },
-      el(
-        "div",
-        { class: "segmented", role: "group", "aria-label": "Reading direction" },
-        el("button", { type: "button", class: rtl ? "is-on" : "", "aria-pressed": String(rtl), onclick: () => switchParam("reading", "rtl") }, "← RTL"),
-        el("button", { type: "button", class: rtl ? "" : "is-on", "aria-pressed": String(!rtl), onclick: () => switchParam("reading", "ltr") }, "LTR →")
-      ),
-      el("button", { type: "button", class: "btn btn-ink", onclick: downloadComicSvg }, "Download Comic SVG")
-    )
-  );
-  const page = el("div", { class: "manga-page", dir: rtl ? "rtl" : "ltr" });
-  const grid = el("div", { class: "manga-grid" });
-  p.panels.forEach((panel, i) => {
-    const cols = panel.layoutSpan?.cols || 3;
-    const rows = panel.layoutSpan?.rows || 1;
-    const slot = OVERLAY_SLOTS[panel.sceneType] || { sfx: "bottom-left", bubbles: "split" };
-    const fig = el("figure", {
-      class: `manga-panel span-c${cols} span-r${rows} scene-${panel.sceneType} bubbles-${slot.bubbles} sfx-${slot.sfx}`,
-      dir: "ltr",
-      "aria-label": `Panel ${panel.panelNumber}: ${panel.sceneType}`,
-    });
-    const art = sceneToDom(buildPanelArt(panel, p.cast, cols * 170, rows * 240, `m${state.requestSeq}-${i}`));
-    fig.append(el("div", { class: "panel-art-wrap" }, art));
-    const overlay = el("div", { class: `panel-overlay ${rtl ? "is-rtl" : ""}` });
-    overlay.append(el("p", { class: "caption" }, panel.caption));
-    const bubbles = el("div", { class: "bubbles" });
-    panel.dialogue.forEach((d, di) => {
-      let side = di % 2 === 0 !== rtl ? "left" : "right";
-      if (slot.bubbles === "speaker") side = d.castId === "a" ? "left" : "right";
-      if (slot.bubbles === "right") side = "right";
-      bubbles.append(el("p", { class: `bubble bubble-${d.bubble} side-${side}`, title: d.speaker }, el("span", { class: "speaker" }, d.speaker), el("span", { class: "line" }, d.text)));
-    });
-    overlay.append(bubbles);
-    overlay.append(el("span", { class: "sfx", "aria-label": `Sound effect: ${panel.sfx}` }, panel.sfx));
-    overlay.append(el("span", { class: "panel-no" }, String(panel.readingOrder)));
-    fig.append(overlay);
-    grid.append(fig);
-  });
-  page.append(grid);
-  root.append(toolbar, page);
-  const rows = p.panels.map((panel) =>
-    el(
-      "tr",
-      {},
-      el("td", { text: String(panel.panelNumber) }),
-      el("td", {}, el("code", { text: panel.sceneType })),
-      el("td", { text: `${panel.layoutSpan.cols}×${panel.layoutSpan.rows} ${panel.layoutSpan.label}` }),
-      el("td", { text: panel.sourceSection }),
-      el("td", { text: panel.visualCue.motif })
-    )
-  );
-  root.append(
-    el(
-      "details",
-      { class: "comic-script" },
-      el("summary", {}, "Panel script (what the edge compiled)"),
-      el(
-        "div",
-        { class: "table-wrap" },
-        el(
-          "table",
-          { class: "matrix" },
-          el("thead", {}, el("tr", {}, ...["#", "sceneType", "layoutSpan", "source section", "visual motif"].map((t) => el("th", { scope: "col", text: t })))),
-          el("tbody", {}, ...rows)
-        )
-      )
-    )
-  );
-  return root;
+  return renderComicPage(p, { onReading: (dir) => switchParam("reading", dir), onExport: downloadComicSvg, showScript: true });
 }
 
 function switchParam(key, value) {
@@ -453,20 +303,10 @@ function switchParam(key, value) {
 }
 
 async function downloadComicSvg() {
-  const path = requestPath();
-  const url = path + (path.includes("?") ? "&" : "?") + "export=svg";
   const status = $("ai-status");
   try {
-    const res = await fetch(url, { headers: { Accept: state.accept } });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const blob = await res.blob();
-    const href = URL.createObjectURL(blob);
-    const a = el("a", { href, download: `${state.source.slug || "page"}-manga.svg` });
-    document.body.append(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(href), 4000);
-    status.textContent = `Downloaded ${blob.size.toLocaleString()} bytes of image/svg+xml from ${url}.`;
+    const bytes = await fetchComicSvg(requestPath(), state.accept, `${state.source.slug || "page"}-manga.svg`);
+    status.textContent = `Downloaded ${bytes.toLocaleString()} bytes of image/svg+xml (?export=svg).`;
   } catch (err) {
     status.textContent = `SVG export failed: ${err instanceof Error ? err.message : err}`;
   }
@@ -652,182 +492,43 @@ async function runFalsification() {
 // Live AI (Port Authority / Chrome LanguageModel / Ollama)
 // ---------------------------------------------------------------------------
 
-const REWRITE_KEYS = {
-  comic: ["caption", "text", "sfx"],
-  deck: ["title", "body", "notes"],
-  podcast: ["text"],
-  flashcards: ["front", "back", "hint"],
-  zine: ["headline", "body"],
-  "spec-tree": ["text"],
-};
-
-function collectFields(payload) {
-  const keys = new Set(REWRITE_KEYS[payload.kind] || []);
-  const out = [];
-  const skipRoots = new Set(["source", "params", "cast", "inks", "paper", "imposition", "entities", "edges", "chapters", "hosts", "canvas"]);
-  const walk = (val, path, key) => {
-    if (out.length >= 48) return;
-    if (typeof val === "string") {
-      if (keys.has(key) && val.trim().length > 1) out.push({ path: path.join("."), text: val.slice(0, 320) });
-      return;
-    }
-    if (Array.isArray(val)) {
-      val.forEach((v, i) => walk(v, [...path, String(i)], typeof v === "string" ? key : key));
-      return;
-    }
-    if (val && typeof val === "object") {
-      for (const [k, v] of Object.entries(val)) {
-        if (path.length === 0 && skipRoots.has(k)) continue;
-        walk(v, [...path, k], k);
-      }
-    }
-  };
-  walk(payload, [], "");
-  return out;
-}
-
-function setPath(obj, path, value) {
-  const parts = path.split(".");
-  let cur = obj;
-  for (let i = 0; i < parts.length - 1; i++) {
-    if (cur == null) return false;
-    cur = cur[parts[i]];
-  }
-  const last = parts[parts.length - 1];
-  if (cur == null || typeof cur[last] !== "string") return false;
-  cur[last] = value;
-  return true;
-}
-
-function styleHint(p) {
-  const params = p.params?.applied || {};
-  switch (p.kind) {
-    case "comic":
-      return `Punchy manga lettering in a ${params.tone || p.tone} tone. Captions are narrator boxes, dialogue lines are short speech bubbles (under 110 characters), sfx are onomatopoeia (romaji, optional katakana).`;
-    case "deck":
-      return "Concise slide copy: short titles, bullet fragments, speaker notes in full sentences.";
-    case "podcast":
-      return "Natural spoken conversation between hosts, with contractions and quick back-and-forth.";
-    case "flashcards":
-      return "Clear study questions and precise answers; hints must not reveal the answer.";
-    case "zine":
-      return "Punk zine voice: bold headlines, compact body copy.";
-    case "spec-tree":
-      return "RFC 2119 style testable assertions.";
-    default:
-      return "Match the media type.";
-  }
-}
-
 async function getSourceDoc() {
   const key = state.source.kind === "remote" ? state.source.url : state.source.slug;
   if (state.sourceDocCache.has(key)) return state.sourceDocCache.get(key);
   const base = state.source.kind === "remote" ? `/transform?url=${encodeURIComponent(state.source.url)}` : `/pages/${state.source.slug}`;
   const res = await fetch(base, { headers: { Accept: "application/json" } });
   const json = await res.json();
-  const doc = json.document;
-  state.sourceDocCache.set(key, doc);
-  return doc;
+  state.sourceDocCache.set(key, json.document);
+  return json.document;
 }
 
-function excerpt(doc) {
-  if (!doc) return "";
-  const parts = [`TITLE: ${doc.title}`, `SUMMARY: ${doc.summary}`];
-  for (const s of doc.sections || []) {
-    parts.push(`## ${s.heading}\n${(s.paragraphs || []).join(" ")}${s.quotes?.length ? `\nQUOTE: ${s.quotes.join(" | ")}` : ""}${s.list?.length ? `\nLIST: ${s.list.join("; ")}` : ""}`);
-  }
-  return parts.join("\n").slice(0, 3500);
-}
-
-function selectedProvider() {
+function aiConfig() {
   const r = /** @type {HTMLInputElement | null} */ (document.querySelector('input[name="ai-provider"]:checked'));
-  return r ? r.value : "port-authority";
+  return {
+    provider: r ? r.value : "port-authority",
+    ollamaUrl: /** @type {HTMLInputElement} */ ($("ollama-url")).value,
+    ollamaModel: /** @type {HTMLInputElement} */ ($("ollama-model")).value,
+  };
 }
 
 async function detectChromeAi() {
-  const lm = globalThis.LanguageModel;
-  const label = $("chrome-ai-status");
-  if (!lm || typeof lm.create !== "function") {
-    label.textContent = "(not available in this browser)";
-    return;
-  }
-  try {
-    const avail = typeof lm.availability === "function" ? await lm.availability() : "available";
-    state.chromeAiAvailable = avail !== "unavailable";
-    label.textContent = `(${avail})`;
-  } catch {
-    state.chromeAiAvailable = true;
-    label.textContent = "(detected)";
-  }
+  const res = await detectLm();
+  state.chromeAiAvailable = res.available;
+  $("chrome-ai-status").textContent = `(${res.label})`;
 }
 
 async function connectPortAuthority() {
   const status = $("ai-status");
-  if (isFramed()) {
-    $("pa-iframe-notice").hidden = false;
-    status.textContent = "Port Authority refuses nested iframes. Open the studio in its own tab, or choose Chrome built-in AI or Ollama.";
-    return null;
-  }
   try {
     status.textContent = "Loading Port Authority router…";
-    const mod = await import("https://llmchannel.dev/router.js");
-    if (!state.portAuthority) state.portAuthority = await mod.connect();
-    if (!state.portAuthority.ready) await state.portAuthority.choose();
-    if (!state.portAuthority.ready) {
-      status.textContent = "Port Authority connection cancelled.";
-      return null;
-    }
-    const m = state.portAuthority.model;
-    status.textContent = `Port Authority connected (${m?.name || m?.id || "model"}).`;
+    const label = await paConnect();
+    status.textContent = `${label} connected.`;
     const radio = /** @type {HTMLInputElement | null} */ (document.querySelector('input[name="ai-provider"][value="port-authority"]'));
     if (radio) radio.checked = true;
-    return state.portAuthority;
   } catch (err) {
-    status.textContent = `Port Authority failed: ${err instanceof Error ? err.message : err}`;
-    return null;
+    if (isFramed()) $("pa-iframe-notice").hidden = false;
+    status.textContent = `Port Authority: ${err instanceof Error ? err.message : err}`;
   }
-}
-
-async function complete(messages) {
-  const provider = selectedProvider();
-  if (provider === "port-authority") {
-    const ai = state.portAuthority?.ready ? state.portAuthority : await connectPortAuthority();
-    if (!ai) throw new Error("Port Authority is not connected.");
-    const res = await ai.chat.completions.create({ messages, temperature: 0.7, max_tokens: 2200 });
-    return { text: res?.choices?.[0]?.message?.content || "", label: `Port Authority (${ai.model?.name || ai.model?.id || "model"})` };
-  }
-  if (provider === "chrome-ai") {
-    const lm = globalThis.LanguageModel;
-    if (!lm || typeof lm.create !== "function") throw new Error("Chrome built-in AI (LanguageModel) is not available in this browser.");
-    const system = messages.find((m) => m.role === "system")?.content || "";
-    const user = messages.filter((m) => m.role !== "system").map((m) => m.content).join("\n\n");
-    const session = await lm.create(system ? { initialPrompts: [{ role: "system", content: system }] } : {});
-    try {
-      const text = await session.prompt(user);
-      return { text: String(text ?? ""), label: "Chrome built-in LanguageModel" };
-    } finally {
-      session.destroy?.();
-    }
-  }
-  const base = (/** @type {HTMLInputElement} */ ($("ollama-url")).value || "http://localhost:11434").replace(/\/+$/, "");
-  const model = (/** @type {HTMLInputElement} */ ($("ollama-model")).value || "qwen2.5:7b").trim();
-  if (!/^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(base)) throw new Error("Ollama URL must be http://localhost:<port> or http://127.0.0.1:<port> (CSP connect-src).");
-  const res = await fetch(`${base}/v1/chat/completions`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ model, messages, temperature: 0.7, stream: false }),
-  });
-  if (!res.ok) throw new Error(`Ollama responded ${res.status}. Start it with OLLAMA_ORIGINS=${location.origin} ollama serve.`);
-  const json = await res.json();
-  return { text: json?.choices?.[0]?.message?.content || "", label: `Ollama (${model})` };
-}
-
-function parseJsonLoose(text) {
-  const cleaned = text.replace(/```(?:json)?/gi, "");
-  const start = cleaned.indexOf("{");
-  const end = cleaned.lastIndexOf("}");
-  if (start === -1 || end <= start) throw new Error("Model output contained no JSON object.");
-  return JSON.parse(cleaned.slice(start, end + 1));
 }
 
 async function runLiveAi() {
@@ -839,71 +540,20 @@ async function runLiveAi() {
   }
   const btn = $("ai-run");
   btn.setAttribute("disabled", "");
-  const t0 = performance.now();
   try {
     status.textContent = "Fetching the source document (application/json) for grounding…";
     const doc = await getSourceDoc().catch(() => null);
-    const source = excerpt(doc);
-    const next = structuredClone(base);
-    let changed = 0;
-    let total = 0;
-    let label = "";
-    if (base.kind === "custom") {
-      status.textContent = "Asking the model for a full custom representation…";
-      const out = await complete([
-        { role: "system", content: "You produce structured document representations as strict JSON. Output JSON only, no prose." },
-        { role: "user", content: `${base.aiPromptTemplate}\n\nSOURCE EXCERPT:\n${source}` },
-      ]);
-      label = out.label;
-      const json = parseJsonLoose(out.text);
-      if (!Array.isArray(json.blocks) || !json.blocks.length) throw new Error("Model JSON had no blocks array.");
-      next.blocks = json.blocks.slice(0, 40).map((b) => ({
-        kind: String(b.kind || "section"),
-        label: String(b.label || ""),
-        text: b.text === undefined ? undefined : String(b.text),
-        items: Array.isArray(b.items) ? b.items.map(String) : undefined,
-        lines: Array.isArray(b.lines) ? b.lines.map((l) => ({ speaker: String(l?.speaker || ""), text: String(l?.text || "") })) : undefined,
-      }));
-      total = base.blocks.length;
-      changed = next.blocks.length;
-    } else {
-      const fields = collectFields(base);
-      total = fields.length;
-      status.textContent = `Asking the model to rewrite ${fields.length} text fields…`;
-      const out = await complete([
-        { role: "system", content: "You rewrite text fields of a structured document representation. Output strict JSON only." },
-        {
-          role: "user",
-          content: [
-            `Media type: ${base.mediaType}. Style: ${styleHint(base)}`,
-            "Rewrite each field for this representation. Use only facts from the source excerpt. Keep each rewrite within 40% of the original length. Keep speaker names unchanged.",
-            'Return {"rewrites":[{"path":"<same path>","text":"<new text>"}]} covering every path.',
-            `SOURCE EXCERPT:\n${source}`,
-            `FIELDS:\n${JSON.stringify(fields)}`,
-          ].join("\n\n"),
-        },
-      ]);
-      label = out.label;
-      const json = parseJsonLoose(out.text);
-      const known = new Set(fields.map((f) => f.path));
-      for (const rw of Array.isArray(json.rewrites) ? json.rewrites : []) {
-        if (!rw || typeof rw.path !== "string" || typeof rw.text !== "string" || !known.has(rw.path)) continue;
-        if (setPath(next, rw.path, rw.text.slice(0, 400))) changed += 1;
-      }
-      if (!changed) throw new Error("Model output did not match any field paths.");
-    }
-    const ms = Math.round(performance.now() - t0);
-    next.generator = `browser-live-ai: ${label}`;
-    state.currentPayload = next;
+    const result = await rewritePayload(base, doc, aiConfig(), (msg) => (status.textContent = msg));
+    state.currentPayload = result.payload;
     renderStage();
     $("ai-revert").removeAttribute("disabled");
     const cmp = $("ai-compare");
     cmp.hidden = false;
     cmp.replaceChildren(
       el("div", { class: "cmp-col" }, el("h3", { text: "Edge transform" }), el("p", {}, `${state.lastResponse?.ms ?? "?"} ms round trip · deterministic · cacheable under Vary: Accept · reuses source sentences only`)),
-      el("div", { class: "cmp-col cmp-ai" }, el("h3", { text: "Live AI rewrite" }), el("p", {}, `${ms} ms · ${label} · ${changed}/${total} ${base.kind === "custom" ? "blocks generated" : "fields rewritten"} · nondeterministic · check output against the source for hallucinated details`))
+      el("div", { class: "cmp-col cmp-ai" }, el("h3", { text: "Live AI rewrite" }), el("p", {}, `${result.ms} ms · ${result.label} · ${result.changed}/${result.total} ${base.kind === "custom" ? "blocks generated" : "fields rewritten"} · nondeterministic · check output against the source for hallucinated details`))
     );
-    status.textContent = `Rewritten by ${label} in ${ms} ms. Use Revert to compare with the edge output.`;
+    status.textContent = `Rewritten by ${result.label} in ${result.ms} ms. Use Revert to compare with the edge output.`;
   } catch (err) {
     status.textContent = `Live AI failed: ${err instanceof Error ? err.message : err}`;
   } finally {

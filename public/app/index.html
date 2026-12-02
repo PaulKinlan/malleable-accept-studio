@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PageMorph: turn any web page into a manga, podcast, slide deck, flashcards, or zine</title>
+  <meta name="description" content="Paste any public article URL and read it as a manga page, a two-host podcast, a slide deck, flashcards, or a Risograph zine. Same URL, different Accept header.">
+  <meta name="color-scheme" content="light dark">
+  <link rel="stylesheet" href="/app/pagemorph.css">
+  <link rel="stylesheet" href="/lib/comic.css">
+  <link rel="stylesheet" href="/renderers.css">
+  <script type="module" src="/app/pagemorph.js"></script>
+</head>
+<body class="pm">
+  <header class="pm-top">
+    <a class="pm-back" href="/">&larr; Protocol Explainer &amp; Wire Inspector (/)</a>
+    <span class="pm-brand" aria-label="PageMorph"><span class="pm-brand-mark">Page</span>Morph</span>
+  </header>
+
+  <main id="pm-main">
+    <section class="pm-hero" aria-labelledby="pm-title">
+      <h1 id="pm-title">Turn any web page into a <span class="pm-hl pm-hl-manga">manga</span>, a <span class="pm-hl pm-hl-podcast">podcast</span>, a <span class="pm-hl pm-hl-deck">slide deck</span>, <span class="pm-hl pm-hl-cards">flashcards</span>, or a <span class="pm-hl pm-hl-zine">zine</span>.</h1>
+      <form id="pm-form" class="pm-url" autocomplete="off">
+        <label for="pm-url" class="pm-visually-hidden">Article URL</label>
+        <input id="pm-url" type="url" inputmode="url" placeholder="Paste an article URL (https://…)" spellcheck="false">
+        <button type="submit" class="pm-go">Morph it</button>
+      </form>
+      <div class="pm-featured" aria-label="Featured essays">
+        <span class="pm-featured-label">or pick an essay</span>
+        <div id="pm-featured-list" class="pm-featured-list"></div>
+      </div>
+    </section>
+
+    <nav id="pm-tiles" class="pm-tiles" aria-label="Choose a format"></nav>
+
+    <section class="pm-now" aria-live="polite">
+      <div id="pm-source" class="pm-source"></div>
+      <div id="pm-served" class="pm-served"></div>
+    </section>
+
+    <section id="pm-stage" class="pm-stage" tabindex="-1" aria-label="Morphed page"></section>
+
+    <details id="pm-ai" class="pm-ai">
+      <summary>Optional: rewrite the text with your own model</summary>
+      <p class="pm-muted">The version above is compiled at the edge from the page's own sentences, with no model involved. To rewrite the dialogue, narration, or slide copy, pick a model that runs in your browser or on your machine. The text goes only to the provider you pick.</p>
+      <div class="pm-ai-providers" role="radiogroup" aria-label="Model provider">
+        <label><input type="radio" name="pm-provider" value="chrome-ai" checked> Chrome built-in AI <small id="pm-chrome-status">checking…</small></label>
+        <label><input type="radio" name="pm-provider" value="port-authority"> Port Authority (your own key)</label>
+        <label><input type="radio" name="pm-provider" value="ollama"> Ollama on this computer</label>
+      </div>
+      <div class="pm-ai-ollama">
+        <input id="pm-ollama-url" value="http://localhost:11434" aria-label="Ollama URL" spellcheck="false">
+        <input id="pm-ollama-model" value="qwen2.5:7b" aria-label="Ollama model" spellcheck="false">
+      </div>
+      <div class="pm-ai-actions">
+        <button type="button" id="pm-ai-run" class="pm-btn pm-btn-accent">Rewrite with my model</button>
+        <button type="button" id="pm-ai-revert" class="pm-btn" disabled>Back to the original</button>
+      </div>
+      <p id="pm-ai-status" class="pm-ai-status" role="status"></p>
+    </details>
+  </main>
+
+  <footer class="pm-foot">
+    <p>Every format comes from the <strong>same URL</strong>; only the HTTP <code>Accept</code> header changes. See the request and response on the <a href="/">protocol explainer</a>.</p>
+  </footer>
+</body>
+</html>

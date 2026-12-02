@@ -9,6 +9,9 @@ const env = {
       if (u.pathname === "/index.html") {
         return new Response("<!DOCTYPE html><html><title>studio</title></html>", { headers: { "Content-Type": "text/html" } });
       }
+      if (u.pathname === "/app/index.html") return new Response(null, { status: 307, headers: { Location: "/app/" } });
+      if (u.pathname === "/app/") return new Response("<!DOCTYPE html><html><title>PageMorph</title></html>", { headers: { "Content-Type": "text/html" } });
+      if (u.pathname === "/app/pagemorph.js") return new Response("export {};", { headers: { "Content-Type": "text/javascript" } });
       if (u.pathname === "/app.js") return new Response("export {};", { headers: { "Content-Type": "text/javascript" } });
       return new Response("Not found", { status: 404 });
     },
@@ -50,6 +53,20 @@ test("GET / serves the studio with the exact CSP and no-cache", async () => {
   );
   const embed = await get("https://studio.test/?embed=1");
   assert.equal(embed.res.status, 200);
+});
+
+test("/app and /app/ serve PageMorph with 200, the strict CSP, and no-cache (never a redirect)", async () => {
+  for (const path of ["/app", "/app/", "/app/index.html"]) {
+    const { res, text, h } = await get(`https://studio.test${path}`);
+    assert.equal(res.status, 200, path);
+    assert.match(text, /PageMorph/, path);
+    assert.equal(h("content-security-policy"), STUDIO_CSP, path);
+    assert.equal(h("cache-control"), "no-cache", path);
+    assert.equal(h("content-type"), "text/html; charset=utf-8", path);
+  }
+  const js = await get("https://studio.test/app/pagemorph.js");
+  assert.equal(js.res.status, 200);
+  assert.equal(js.h("cache-control"), "no-cache");
 });
 
 test("Accept: comic/manga returns a manga panel script", async () => {

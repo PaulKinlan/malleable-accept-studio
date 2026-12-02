@@ -25,7 +25,8 @@ An edge Worker parses a page once and compiles it into one of six experimental, 
 
 ## Routes
 
-- `GET /` – the studio UI (`?embed=1` for iframe height bridging)
+- `GET /` – the studio: editable `Accept:` workbench, wire inspector, IANA/RFC 9110 reality matrix (`?embed=1` for iframe height bridging)
+- `GET /app` – **PageMorph**, the consumer front end: paste a URL or pick an essay, tap Manga / Slide Deck / 2-Host Podcast / Flashcards / Riso Zine
 - `GET /pages/:slug` – `hyper-content-negotiation`, `browser-delivered-vms`, `zero-trust-agent-boundary`
 - `GET /transform?url=https://…` – live HTTPS proxy with streaming `HTMLRewriter` extraction (HTTPS only, private/loopback/metadata addresses blocked on every redirect hop, 512 KiB cap, 5 s timeout)
 - `GET /api/negotiate?accept=…` – shows how an `Accept` value parses and which representation wins
@@ -45,6 +46,8 @@ Query overrides: `?type=<media type>` (used by `Content-Location` and `Link`), `
 - `src/worker.ts` – routing and headers
 - `public/comic-art.js` – DOM-free panel scene graph shared by the browser renderer and `?export=svg`
 - `public/app.js`, `public/renderers.js` – studio UI, built with `createElement` / `createElementNS` only
+- `public/app/` – PageMorph (`index.html`, `pagemorph.js`, `pagemorph.css`)
+- `public/lib/` – modules shared by both pages: `dom.js`, `comic-view.js`, `comic.css`, `live-ai.js`
 - Optional live AI rewrite in the browser via Port Authority (`https://llmchannel.dev/router.js`), Chrome's `LanguageModel`, or local Ollama
 
 ## Develop

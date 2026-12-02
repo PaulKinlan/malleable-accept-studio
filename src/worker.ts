@@ -411,8 +411,19 @@ function handleTypes(request: Request): Response {
   );
 }
 
-async function serveStudio(request: Request, env: Env): Promise<Response> {
-  const asset = await env.ASSETS.fetch(new Request(new URL("/index.html", request.url).toString(), { method: "GET" }));
+async function fetchHtmlAsset(request: Request, env: Env, candidates: string[]): Promise<Response> {
+  let last: Response | null = null;
+  for (const path of candidates) {
+    const res = await env.ASSETS.fetch(new Request(new URL(path, request.url).toString(), { method: "GET", redirect: "manual" }));
+    if (res.status === 200) return res;
+    await res.body?.cancel();
+    last = res;
+  }
+  return last ?? new Response("Not found", { status: 404 });
+}
+
+async function serveStudio(request: Request, env: Env, candidates = ["/index.html", "/"]): Promise<Response> {
+  const asset = await fetchHtmlAsset(request, env, candidates);
   const headers = new Headers(asset.headers);
   headers.set("Content-Type", "text/html; charset=utf-8");
   headers.set("Cache-Control", "no-cache");
@@ -446,6 +457,7 @@ export async function handleRequest(request: Request, env: Env, fetcher: typeof 
       return jsonResponse({ error: `Method ${request.method} not allowed.` }, 405, { Allow: "GET, HEAD, OPTIONS" });
     }
     if (url.pathname === "/" || url.pathname === "/index.html") return await serveStudio(request, env);
+    if (url.pathname === "/app" || url.pathname === "/app/" || url.pathname === "/app/index.html") return await serveStudio(request, env, ["/app/", "/app/index.html"]);
     if (url.pathname === "/pages" || url.pathname.startsWith("/pages/")) return handlePages(request, url);
     if (url.pathname === "/transform") return await handleTransform(request, url, fetcher);
     if (url.pathname === "/api/negotiate") return handleExplain(request, url);

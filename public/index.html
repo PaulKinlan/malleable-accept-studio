@@ -7,6 +7,7 @@
   <meta name="description" content="Send Accept: comic/manga, deck/slides, audio/podcast, study/flashcards, visual/zine, code/spec-tree, or any custom type/subtype to one canonical URL and inspect how an edge Worker negotiates the representation.">
   <meta name="color-scheme" content="light dark">
   <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/lib/comic.css">
   <link rel="stylesheet" href="/renderers.css">
   <script type="module" src="/app.js"></script>
 </head>
@@ -40,6 +41,7 @@
   <main id="main">
     <section class="intro" aria-labelledby="intro-title">
       <h1 id="intro-title">One URL. Any <code>Accept</code>.</h1>
+      <p class="cta-row"><a class="cta" href="/app">Open Real-World App: PageMorph (/app) &#8599;</a></p>
       <p>Every request below hits the <strong>same canonical URL</strong>. Only the HTTP <code>Accept</code> header changes. An edge Worker parses the page once and compiles it into a manga page, a slide deck, a podcast script, flashcards, a Risograph zine, or a spec tree. None of these media types are registered with IANA.</p>
     </section>
 

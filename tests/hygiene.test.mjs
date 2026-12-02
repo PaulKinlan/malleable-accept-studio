@@ -29,15 +29,33 @@ test("public assets avoid unsafe DOM sinks and dynamic code", () => {
   }
 });
 
-test("index.html has no inline scripts, inline styles, or inline handlers", () => {
-  const html = read("public/index.html");
-  const scripts = html.match(/<script\b[^>]*>/gi) || [];
-  assert.ok(scripts.length >= 1);
-  for (const tag of scripts) assert.match(tag, /\ssrc="\/[a-z-]+\.js"/, `inline script: ${tag}`);
-  assert.equal(/<script\b[^>]*>[^<]+<\/script>/i.test(html), false);
-  assert.equal(/\sstyle\s*=/i.test(html), false, "inline style attribute");
-  assert.equal(/<style\b/i.test(html), false, "inline <style>");
-  assert.equal(/\son[a-z]+\s*=/i.test(html), false, "inline on* handler");
+test("studio and PageMorph HTML have no inline scripts, inline styles, or inline handlers", () => {
+  for (const f of ["public/index.html", "public/app/index.html"]) {
+    const html = read(f);
+    const scripts = html.match(/<script\b[^>]*>/gi) || [];
+    assert.equal(scripts.length, 1, f);
+    for (const tag of scripts) assert.match(tag, /\ssrc="\/[a-z/-]+\.js"/, `${f} inline script: ${tag}`);
+    assert.equal(/<script\b[^>]*>[^<]+<\/script>/i.test(html), false, f);
+    assert.equal(/\sstyle\s*=/i.test(html), false, `${f} inline style attribute`);
+    assert.equal(/<style\b/i.test(html), false, `${f} inline <style>`);
+    assert.equal(/\son[a-z]+\s*=/i.test(html), false, `${f} inline on* handler`);
+  }
+});
+
+test("PageMorph has the back link, five format tiles, BYOM drawer, and shared renderers; / links to it", () => {
+  const html = read("public/app/index.html");
+  assert.match(html, /<a class="pm-back" href="\/">&larr; Protocol Explainer &amp; Wire Inspector \(\/\)<\/a>/);
+  assert.match(html, /href="\/lib\/comic.css"/);
+  assert.match(html, /href="\/renderers.css"/);
+  const js = read("public/app/pagemorph.js");
+  for (const name of ["Manga", "Slide Deck", "2-Host Podcast", "Flashcards", "Riso Zine"]) assert.ok(js.includes(`name: "${name}"`), name);
+  assert.match(js, /from "\/lib\/comic-view.js"/);
+  assert.match(js, /from "\/renderers.js"/);
+  assert.match(js, /from "\/lib\/live-ai.js"/);
+  assert.match(js, /initEmbedMode/);
+  assert.match(read("public/index.html"), /<a class="cta" href="\/app">Open Real-World App: PageMorph \(\/app\) &#8599;<\/a>/);
+  assert.match(read("public/app/pagemorph.css"), /prefers-color-scheme: dark/);
+  assert.match(read("public/lib/dom.js"), /aifocus:lab-height/);
 });
 
 test("index.html includes the wire inspector, reality matrix in .table-wrap, strict toggle, blueprint, and glossary links", () => {
@@ -71,22 +89,27 @@ test("copy avoids anthropomorphic terms", () => {
   }
 });
 
-test("app.js implements embed height bridge, live AI providers, and comic renderer", () => {
+test("shared modules implement embed height bridge, live AI providers, and comic renderer", () => {
   const app = read("public/app.js");
-  assert.match(app, /aifocus:lab-height/);
-  assert.match(app, /https:\/\/llmchannel\.dev\/router\.js/);
-  assert.match(app, /LanguageModel/);
-  assert.match(app, /localhost:11434/);
-  assert.match(app, /export=svg/);
-  assert.match(app, /createElementNS/);
+  const ai = read("public/lib/live-ai.js");
+  const comic = read("public/lib/comic-view.js");
+  const dom = read("public/lib/dom.js");
+  assert.match(dom, /aifocus:lab-height/);
+  assert.match(dom, /createElementNS/);
+  assert.match(ai, /https:\/\/llmchannel\.dev\/router\.js/);
+  assert.match(ai, /LanguageModel/);
+  assert.match(ai, /localhost:11434/);
+  assert.match(comic, /export=svg/);
+  assert.match(comic, /buildPanelArt/);
   assert.match(app, /"comic\/manga"/);
+  assert.match(app, /from "\/lib\/comic-view.js"/);
 });
 
 test("wrangler.jsonc runs the worker first for studio and representation routes", () => {
   const cfg = read("wrangler.jsonc");
   assert.match(cfg, /"name": "malleable-accept-studio"/);
   assert.match(cfg, /"workers_dev": true/);
-  assert.match(cfg, /"run_worker_first": \["\/", "\/index.html", "\/styles.css", "\/app.js", "\/pages", "\/pages\/\*", "\/transform", "\/api\/\*"\]/);
+  assert.match(cfg, /"run_worker_first": \["\/", "\/index.html", "\/styles.css", "\/app.js", "\/pages", "\/pages\/\*", "\/transform", "\/api\/\*", "\/app", "\/app\/\*"\]/);
   assert.match(read("public/_headers"), /Cache-Control: no-cache/);
   assert.equal((read("package-lock.json").match(/airlock-proxy/g) || []).length, 0);
 });
